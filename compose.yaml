@@ -1,0 +1,224 @@
+# local-dev-infra：只运行长期服务，bootstrap 由宿主机 scripts/devctl.sh 执行。
+x-defaults: &defaults
+  restart: unless-stopped
+  networks: [devnet]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  mysql:
+    <<: *defaults
+    image: ${MYSQL_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:3306:3306"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      MYSQL_ROOT_HOST: "%"
+      APP_USER: ${APP_USER:-dev_app}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./config/mysql/my.cnf:/etc/mysql/conf.d/90-local-dev.cnf:ro
+    mem_limit: ${MYSQL_MEMORY_LIMIT:-768m}
+    cpus: ${MYSQL_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_ROOT_PASSWORD}\" mysqladmin ping --host=127.0.0.1 --user=root --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    <<: *defaults
+    image: ${REDIS_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:6379:6379"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?REDIS_ADMIN_PASSWORD is required}
+      APP_USER: ${APP_USER:-dev_app}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-384mb}
+    command: ["sh", "-ec", "exec redis-server /usr/local/etc/redis/redis.conf --requirepass \"$${REDIS_ADMIN_PASSWORD}\" --maxmemory \"$${REDIS_MAXMEMORY}\""]
+    entrypoint: ["/usr/local/bin/redis-entrypoint.sh"]
+    volumes:
+      - redis_data:/data
+      - ./config/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./scripts/redis-entrypoint.sh:/usr/local/bin/redis-entrypoint.sh:ro
+    mem_limit: ${REDIS_MEMORY_LIMIT:-512m}
+    cpus: ${REDIS_CPUS:-0.5}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_ADMIN_PASSWORD}\" redis-cli -h 127.0.0.1 ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  postgres:
+    <<: *defaults
+    image: ${POSTGRES_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:5432:5432"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
+      POSTGRES_INITDB_ARGS: "--data-checksums --encoding=UTF8 --locale=C.UTF-8 --auth-host=scram-sha-256 --auth-local=trust"
+      PGDATA: /var/lib/postgresql/18/docker
+      APP_USER: ${APP_USER:-dev_app}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "timezone=${TZ:-Asia/Shanghai}", "-c", "log_timezone=${TZ:-Asia/Shanghai}"]
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./config/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-768m}
+    cpus: ${POSTGRES_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$${POSTGRES_PASSWORD}\" pg_isready --host=127.0.0.1 --username=\"$${POSTGRES_USER}\" --dbname=postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  mongodb:
+    <<: *defaults
+    image: ${MONGO_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:27017:27017"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ADMIN_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWORD:?MONGO_ADMIN_PASSWORD is required}
+      APP_USER: ${APP_USER:-dev_app}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
+      MONGO_REPLICA_SET: ${MONGO_REPLICA_SET:-devrs}
+      MONGO_REPLICA_KEY: ${MONGO_REPLICA_KEY:?MONGO_REPLICA_KEY is required}
+      GLIBC_TUNABLES: glibc.pthread.rseq=1
+    entrypoint: ["/usr/local/bin/local-entrypoint.sh"]
+    command: ["mongod", "--config", "/etc/mongod.conf", "--replSet", "${MONGO_REPLICA_SET:-devrs}"]
+    volumes:
+      - mongodb_data:/data/db
+      - ./.runtime:/run/local-runtime:ro
+      - ./config/mongodb/mongod.conf:/etc/mongod.conf:ro
+      - ./scripts/mongodb-entrypoint.sh:/usr/local/bin/local-entrypoint.sh:ro
+    mem_limit: ${MONGO_MEMORY_LIMIT:-768m}
+    cpus: ${MONGO_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --host 127.0.0.1 --username \"$${MONGO_INITDB_ROOT_USERNAME}\" --password \"$${MONGO_INITDB_ROOT_PASSWORD}\" --authenticationDatabase admin --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'"]
+      interval: 5s
+      timeout: 8s
+      retries: 40
+      start_period: 40s
+
+  clickhouse:
+    <<: *defaults
+    image: ${CLICKHOUSE_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:8123:8123"
+      - "${BIND_ADDRESS:-127.0.0.1}:9000:9000"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      CLICKHOUSE_USER: ${CLICKHOUSE_ADMIN_USER:-dev_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_ADMIN_PASSWORD:?CLICKHOUSE_ADMIN_PASSWORD is required}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      APP_USER: ${APP_USER:-dev_app}
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./config/clickhouse/config.d/local.xml:/etc/clickhouse-server/config.d/local.xml:ro
+      - ./config/clickhouse/users.d/local.xml:/etc/clickhouse-server/users.d/local.xml:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    mem_limit: ${CLICKHOUSE_MEMORY_LIMIT:-1280m}
+    cpus: ${CLICKHOUSE_CPUS:-1.5}
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$${CLICKHOUSE_USER}\" --password \"$${CLICKHOUSE_PASSWORD}\" --query 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  kafka:
+    <<: *defaults
+    image: ${KAFKA_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:9092:9092"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?KAFKA_CLUSTER_ID is required}
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:19093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://${KAFKA_ADVERTISED_HOST:-localhost}:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:19093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
+      KAFKA_TOPIC_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_LOG_RETENTION_HOURS: ${KAFKA_RETENTION_HOURS:-168}
+      KAFKA_LOG_RETENTION_BYTES: ${KAFKA_RETENTION_BYTES:-1073741824}
+      KAFKA_LOG_SEGMENT_BYTES: ${KAFKA_SEGMENT_BYTES:-134217728}
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256m -Xmx512m}
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    mem_limit: ${KAFKA_MEMORY_LIMIT:-896m}
+    cpus: ${KAFKA_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:19092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+  qdrant:
+    <<: *defaults
+    image: ${QDRANT_IMAGE:?Run make init first}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:6333:6333"
+      - "${BIND_ADDRESS:-127.0.0.1}:6334:6334"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY is required}
+      QDRANT_VECTOR_SIZE: ${QDRANT_VECTOR_SIZE:-8}
+      QDRANT_DISTANCE: ${QDRANT_DISTANCE:-Cosine}
+    volumes:
+      - qdrant_data:/qdrant/storage
+      - ./config/qdrant/config.yaml:/qdrant/config/config.yaml:ro
+      - ./scripts/health/qdrant.sh:/healthcheck.sh:ro
+    ulimits:
+      core: 0
+    mem_limit: ${QDRANT_MEMORY_LIMIT:-768m}
+    cpus: ${QDRANT_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "sh /healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+networks:
+  devnet:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
+  postgres_data:
+  mongodb_data:
+  clickhouse_data:
+  kafka_data:
+  qdrant_data:

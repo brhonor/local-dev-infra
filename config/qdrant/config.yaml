@@ -1,0 +1,34 @@
+# Qdrant 1.20 本地单节点配置。
+log_level: INFO
+
+storage:
+  storage_path: /qdrant/storage
+  snapshots_path: /qdrant/storage/snapshots
+  on_disk_payload: true
+  wal:
+    wal_capacity_mb: 32
+  optimizers:
+    default_segment_number: 2
+    indexing_threshold_kb: 10000
+    memmap_threshold_kb: 20000
+    flush_interval_sec: 5
+  hnsw_index:
+    m: 16
+    ef_construct: 100
+    full_scan_threshold_kb: 10000
+    max_indexing_threads: 2
+    on_disk: false
+
+service:
+  host: 0.0.0.0
+  http_port: 6333
+  grpc_port: 6334
+  # CORS 只为本地浏览器学习方便；它不替代 API key。
+  enable_cors: true
+  enable_tls: false
+  max_request_size_mb: 32
+
+cluster:
+  enabled: false
+
+telemetry_disabled: true

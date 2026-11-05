@@ -1,0 +1,11 @@
+<clickhouse>
+    <profiles>
+        <default>
+            <!-- 单条查询内存上限，单位字节；并发查询共享容器预算。 -->
+            <max_memory_usage>536870912</max_memory_usage>
+            <max_execution_time>60</max_execution_time>
+            <max_threads>4</max_threads>
+            <use_uncompressed_cache>0</use_uncompressed_cache>
+        </default>
+    </profiles>
+</clickhouse>

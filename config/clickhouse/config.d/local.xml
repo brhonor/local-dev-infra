@@ -1,0 +1,12 @@
+<clickhouse>
+    <!-- 给后台 merge 和系统进程保留约 15% 内存。 -->
+    <max_server_memory_usage_to_ram_ratio>0.85</max_server_memory_usage_to_ram_ratio>
+    <!-- 仅声明官方能力的允许目录；本项目没有备份命令。 -->
+    <backups>
+        <allowed_path>/var/lib/clickhouse/backups/</allowed_path>
+    </backups>
+    <logger>
+        <level>information</level>
+        <console>true</console>
+    </logger>
+</clickhouse>
