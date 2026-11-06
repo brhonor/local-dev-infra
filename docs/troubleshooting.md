@@ -33,6 +33,29 @@ make reset SERVICE=qdrant CONFIRM=1
 make up SERVICES=qdrant
 ```
 
+## MongoDB Compass 报 `getaddrinfo ENOTFOUND mongodb`
+
+这是宿主机客户端无法解析 Docker Compose 内部服务名导致的。副本集初始化时使用 `mongodb:27017` 作为成员地址；这个地址只在 Compose 网络内可用，MongoDB Compass 运行在宿主机上时不能直接解析 `mongodb`。
+
+Compass 应使用宿主机映射地址 `127.0.0.1:27017`，并在 URI 中添加 `directConnection=true`，避免 Compass 自动发现副本集成员：
+
+```text
+mongodb://<MONGO_ADMIN_USER>:<MONGO_ADMIN_PASSWORD>@127.0.0.1:27017/admin?authSource=admin&replicaSet=<MONGO_REPLICA_SET>&directConnection=true
+```
+
+如果使用应用账号连接 `demo`，使用：
+
+```text
+mongodb://<APP_USER>:<APP_PASSWORD>@127.0.0.1:27017/demo?authSource=demo&replicaSet=<MONGO_REPLICA_SET>&directConnection=true
+```
+
+不要把 URI 的 Host 写成 `mongodb:27017`，也不要把 replica set 成员地址改成 `127.0.0.1`：前者对宿主机不可解析，后者会导致 Compose 网络内的其他服务无法访问 MongoDB。启动和检查服务：
+
+```bash
+make up SERVICES=mongodb
+make wait SERVICES=mongodb
+```
+
 ## MongoDB replica set 无法成为 primary
 
 确认 `.runtime/mongodb-keyfile` 存在且权限为 `0400`，并且没有在保留旧 volume 的情况下随意修改 `MONGO_REPLICA_SET`。检查：

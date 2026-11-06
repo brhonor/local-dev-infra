@@ -21,6 +21,24 @@ clickhouse-client --host 127.0.0.1 --port 9000 --user "$CLICKHOUSE_ADMIN_USER" -
 
 应用账号使用 `APP_USER`/`APP_PASSWORD`，数据库名为 `demo` 或 `test`。MongoDB 应在连接串中指定目标数据库和 replica set。
 
+## MongoDB Compass
+
+Compass 运行在宿主机上时，使用宿主机映射地址 `127.0.0.1:27017`，不要使用 Compose 网络内部地址 `mongodb:27017`。由于本项目的单节点 replica set 对外公布的成员地址是 `mongodb:27017`，宿主机客户端还需要添加 `directConnection=true`，避免 Compass 自动发现并连接一个宿主机无法解析的 Docker 容器名。
+
+管理员账号连接 `admin` 数据库：
+
+```text
+mongodb://<MONGO_ADMIN_USER>:<MONGO_ADMIN_PASSWORD>@127.0.0.1:27017/admin?authSource=admin&replicaSet=<MONGO_REPLICA_SET>&directConnection=true
+```
+
+应用账号连接 `demo` 数据库：
+
+```text
+mongodb://<APP_USER>:<APP_PASSWORD>@127.0.0.1:27017/demo?authSource=demo&replicaSet=<MONGO_REPLICA_SET>&directConnection=true
+```
+
+应用账号连接 `test` 数据库时，将 URI 中的 `demo` 同时替换为 `test`，并将 `authSource=demo` 替换为 `authSource=test`。项目默认值为 `MONGO_ADMIN_USER=root`、`MONGO_REPLICA_SET=devrs`；实际密码从本地 `.env` 读取，不要将密码写入文档、命令历史或提交到 Git。Compass 的 Advanced Connection Options 也可以分别设置 Replica Set Name 为 `devrs`，并开启 Direct Connection。
+
 ## Redis
 
 ```bash
