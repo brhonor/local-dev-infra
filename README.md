@@ -33,7 +33,7 @@ make up SERVICES=mysql
 | Kafka | apache/kafka:4.4.0 | 9092 | kafka:19092 | Topic |
 | Qdrant | qdrant/qdrant:v1.20 | 6333/6334 | qdrant:6333/6334 | collection |
 
-所有端口默认只绑定 `127.0.0.1`。Kafka 宿主机客户端使用 `localhost:9092`，Compose 网络客户端使用 `kafka:19092`。
+所有端口默认只绑定 `127.0.0.1`。Kafka 宿主机客户端使用 `localhost:9092`，Compose 网络客户端使用 `kafka:19092`；`kafka:19093` 仅用于 KRaft controller quorum。Kafka 4.4 使用单节点 KRaft combined mode 和本地 PLAINTEXT，只适合开发与集成测试。
 
 ## 常用命令
 
@@ -56,7 +56,7 @@ MySQL、PostgreSQL、MongoDB、ClickHouse 和 Redis ACL 使用 `.env` 中相同�
 
 ## 持久化边界
 
-数据写入 Compose named volume。MySQL 使用 InnoDB 强提交，Redis 使用 AOF/RDB，PostgreSQL 使用 WAL，MongoDB 使用 WiredTiger，Kafka 使用 KRaft 日志，ClickHouse 和 Qdrant 使用各自的数据目录。Docker 重启、容器重建和 `make down` 不会删除这些卷。
+数据写入 Compose named volume。MySQL 使用 InnoDB 强提交，Redis 使用 AOF/RDB，PostgreSQL 使用 WAL，MongoDB 使用 WiredTiger，Kafka 保存 Topic 分区日志和 KRaft 元数据，ClickHouse 和 Qdrant 使用各自的数据目录。Docker 重启、容器重建和 `make down` 不会删除这些卷。
 
 ## 文档
 

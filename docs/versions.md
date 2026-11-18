@@ -12,7 +12,7 @@
 | Kafka | apache/kafka:4.4.0 |
 | Qdrant | qdrant/qdrant:v1.20 |
 
-镜像值位于 `.env`，但 `make verify` 会拒绝 `latest`、digest 和跨大版本标签。允许在同一大版本内更新补丁或小版本；数据库升级前应先确认官方 release notes 和数据目录兼容性。项目不自动替换镜像，也不自动降级。
+镜像值位于 `.env`，但 `make verify` 会拒绝 `latest`、digest 和跨大版本标签。允许在同一大版本内更新补丁或小版本；数据库升级前应先确认官方 release notes 和数据目录兼容性。Kafka 升级前还应确认 KRaft 元数据、存储目录格式和配置兼容性；同一大版本内也不保证可以回退。Kafka 4.4 要求 Broker 版本不低于格式化存储目录的 `kafka-storage` 工具版本，即使指定旧的 `--release-version` 也不改变这一要求，详见官方 [4.4 升级说明](https://kafka.apache.org/44/getting-started/upgrade/)。保留 `kafka_data` 卷时不要未经兼容性验证直接降级。项目不自动替换镜像，也不自动降级。
 
 升级建议流程：
 

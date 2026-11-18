@@ -49,10 +49,14 @@ Redis DB 0 对应 demo，DB 1 对应 test。管理账号是 default 用户，对
 
 ## Kafka
 
-- 宿主机客户端：`localhost:9092`
+- 宿主机客户端：`localhost:9092`；远程宿主机客户端使用 `.env` 中 `KAFKA_ADVERTISED_HOST:9092`（该主机名/IP 必须可解析且可访问）
 - Compose 网络客户端：`kafka:19092`
+- `kafka:19093`：KRaft controller quorum 专用地址，不用于生产者或消费者
 - 默认 Topic：`demo-events`、`test-events`
-- 本地模式使用 PLAINTEXT，没有 TLS 或 SASL。
+- 本地模式使用 PLAINTEXT，没有 TLS 或 SASL；不要将未认证端口暴露到不可信网络
+- Kafka 4.4 使用单节点 KRaft combined mode，同一进程同时承担 broker 和 controller
+
+Topic 分区由两类参数控制：`KAFKA_NUM_PARTITIONS` 是 Broker 对未显式指定分区数的新 Topic 的默认值；`BOOTSTRAP_TOPIC_PARTITIONS` 仅控制默认 Topic 的 bootstrap 创建和校验。项目关闭自动建 Topic，客户端访问不存在的 Topic 不会触发自动创建。
 
 ## Qdrant
 

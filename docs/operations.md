@@ -26,6 +26,7 @@ Redis 的 `APP_USER` ACL 保存于 `redis_data` volume。重启后可以直接�
 
 - 修改数据库密码后保留旧 volume：先确认旧账号是否仍由对应镜像初始化逻辑管理；必要时执行 bootstrap 或重置 volume。
 - 修改 Qdrant 向量维度或距离：迁移现有 collection，或执行 `make reset SERVICE=qdrant CONFIRM=1`。
-- 修改 Kafka 分区数：只影响新建 Topic，已有 Topic 需要单独迁移或扩容。
+- 修改 Kafka Broker 默认分区数：调整 `KAFKA_NUM_PARTITIONS`，只影响之后创建且未显式指定分区数的新 Topic。
+- 修改项目 Topic 分区数：调整 `BOOTSTRAP_TOPIC_PARTITIONS`，只用于 `demo-events`/`test-events` 的创建和校验；已有 Topic 分区数不匹配时 bootstrap 会失败，不会自动扩容、缩减或删除数据。
 - 检查端口占用：`make doctor`。
 - 停止并保留数据：`make down`；删除单个服务数据：`make reset SERVICE=mysql CONFIRM=1`。

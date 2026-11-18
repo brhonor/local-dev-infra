@@ -13,6 +13,24 @@ make logs SERVICE=<服务名>
 
 重点检查端口占用、内存限制、镜像启动日志，以及已有 volume 是否由旧密码或旧版本初始化。
 
+## Kafka 容器健康检查或 bootstrap 失败
+
+先检查 Kafka 日志和就绪状态：
+
+```bash
+make logs SERVICE=kafka
+make wait SERVICES=kafka
+```
+
+如果提示 `demo-events` 或 `test-events` 的实际分区数与期望值不一致，说明 `BOOTSTRAP_TOPIC_PARTITIONS` 已变化或现有 Topic 与配置不一致。bootstrap 不会自动扩容、缩减或删除 Topic；请先确认是否需要手动迁移/扩容，或在确认数据可以丢弃后执行：
+
+```bash
+make reset SERVICE=kafka CONFIRM=1
+make up SERVICES=kafka
+```
+
+如果宿主机客户端无法连接，确认客户端使用 `localhost:9092`，远程访问时确认 `KAFKA_ADVERTISED_HOST` 可解析且 `BIND_ADDRESS` 允许绑定；Compose 网络内的客户端应使用 `kafka:19092`，不要使用 controller 地址 `kafka:19093`。本项目使用无认证 PLAINTEXT，排障后不要将端口暴露到不可信网络。
+
 ## Redis 应用账号不可用
 
 确认 `redis_data` volume 可写，并重新执行：

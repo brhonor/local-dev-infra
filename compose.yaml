@@ -147,31 +147,43 @@ services:
   kafka:
     <<: *defaults
     image: ${KAFKA_IMAGE:?Run make init first}
+    # Kafka 4.x KRaft 单节点开发模式：同一进程同时承担 broker 和 controller。
+    # 当前使用静态 controller quorum；已有数据卷上不要直接改节点 ID 或 quorum 配置。
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:9092:9092"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      # 镜像初始化 KRaft 存储所用的 Cluster ID；须与保留卷中的身份一致。
       CLUSTER_ID: ${KAFKA_CLUSTER_ID:?KAFKA_CLUSTER_ID is required}
       KAFKA_NODE_ID: "1"
       KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL 供 Compose 网络客户端使用，EXTERNAL 供宿主机客户端使用。
+      # CONTROLLER 只用于 KRaft 元数据 quorum，不是普通客户端连接地址。
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:19093
+      # advertised 地址必须能被对应客户端解析；localhost 只适合宿主机本地访问。
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://${KAFKA_ADVERTISED_HOST:-localhost}:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:19093
       KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # 关闭自动建 Topic；项目 Topic 由 bootstrap 显式创建并校验。
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-      KAFKA_NUM_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
-      KAFKA_TOPIC_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
+      # 仅是未显式指定分区数的新 Topic 的 Broker 默认值。
+      KAFKA_NUM_PARTITIONS: ${KAFKA_NUM_PARTITIONS:?KAFKA_NUM_PARTITIONS is required}
+      # 以下复制因子和 ISR=1 仅适用于单节点；不提供故障容错能力。
       KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # 缩短本地经典消费者组首次 rebalance 等待；不是所有 rebalance 的通用延迟。
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      # 时间按小时、大小按字节计；retention bytes 是每分区限制，不是服务总磁盘配额。
+      # 时间或大小任一条件触发 segment 异步清理，活跃 segment 不会立即删除。
       KAFKA_LOG_RETENTION_HOURS: ${KAFKA_RETENTION_HOURS:-168}
       KAFKA_LOG_RETENTION_BYTES: ${KAFKA_RETENTION_BYTES:-1073741824}
       KAFKA_LOG_SEGMENT_BYTES: ${KAFKA_SEGMENT_BYTES:-134217728}
+      # JVM heap 不是容器总内存；容器还需为 Kafka 进程和 CLI 留余量。
       KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256m -Xmx512m}
     volumes:
       - kafka_data:/var/lib/kafka/data
