@@ -8,6 +8,9 @@
 .idea/
 .vscode/
 
+# Trae 本地项目文件
+.trae/
+
 # 测试临时文件
 tmp/
 *.log
