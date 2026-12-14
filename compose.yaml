@@ -1,4 +1,6 @@
 # local-dev-infra：只运行长期服务，bootstrap 由宿主机 scripts/devctl.sh 执行。
+# 固定项目名，使卷名与 Compose 标签不随检出目录名变化；scripts/devctl.sh reset 依赖这些标签。
+name: local-dev-infra
 x-defaults: &defaults
   restart: unless-stopped
   networks: [devnet]

@@ -314,8 +314,16 @@ reset_service() {
   [[ "$confirm" == 1 ]] || die 'reset 是破坏性操作，请传入 CONFIRM=1'
   docker_check; load_env
   compose rm --stop --force "$service" >/dev/null || true
+  # 项目名与 compose.yaml 顶层 name 一致；Compose 会优先采用 -p 和 COMPOSE_PROJECT_NAME。
   local project=${COMPOSE_PROJECT_NAME:-local-dev-infra}
-  docker volume rm "${project}_${service}_data" >/dev/null
+  local volume_list=() volume
+  while IFS= read -r volume; do
+    [[ -n "$volume" ]] && volume_list+=("$volume")
+  done < <(docker volume ls -q \
+    --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.volume=${service}_data")
+  [[ ${#volume_list[@]} -gt 0 ]] || die "未找到 $service 的数据卷（项目 $project，卷 ${service}_data）；可能已被删除"
+  docker volume rm "${volume_list[@]}" >/dev/null
   log "$service 数据卷已删除；重新运行 make up SERVICES=$service 初始化空环境"
 }
 
