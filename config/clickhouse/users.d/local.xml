@@ -1,10 +1,21 @@
 <clickhouse>
     <profiles>
+        <!--
+          覆盖内置的 default 配置档案。所有未单独指定 profile 的用户
+          （包括 bootstrap 创建的 APP_USER）都会继承这里的限制。
+        -->
         <default>
-            <!-- 单条查询内存上限，单位字节；并发查询共享容器预算。 -->
+            <!-- 单条查询的内存上限（字节）：512 MiB，约为服务上限 1088 MiB 的一半。
+                 注意这是“每条查询”的限制，并发查询分别计算；多个大查询同时运行
+                 仍可能超过服务总上限，需要自行限制并发或降低该值。 -->
             <max_memory_usage>536870912</max_memory_usage>
+            <!-- 单条查询最长 60 秒，避免本地误写的全表扫描长期占用资源；0 表示不限制。 -->
             <max_execution_time>60</max_execution_time>
+            <!-- 单查询最大线程数。容器 CPU 上限为 1.5，4 是上限而非目标值，
+                 单个大查询会尽量并发，多个查询并存时由操作系统调度。 -->
             <max_threads>4</max_threads>
+            <!-- 未压缩缓存：默认即 0（关闭）。开启后短查询密集场景可降低延迟，
+                 但会额外占用内存，需同时评估服务端内存比例。 -->
             <use_uncompressed_cache>0</use_uncompressed_cache>
         </default>
     </profiles>

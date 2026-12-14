@@ -1,4 +1,10 @@
 # local-dev-infra：只运行长期服务，bootstrap 由宿主机 scripts/devctl.sh 执行。
+# 配置分三层：
+#   .env            —— 本机绑定地址、镜像标签、资源上限与可调参数（由 make init 生成，不入库）
+#   compose.yaml    —— 拓扑、卷、健康检查、环境变量映射（本文件）
+#   config/<引擎>/  —— 需要挂载进容器的引擎配置文件（只读挂载）
+# 七个容器内存上限合计 768+512+768+768+1280+896+768 = 5760 MiB（约 5.6 GiB），
+# 调整任何一个 mem_limit 时，请同步检查对应 config/ 文件中的缓存参数。
 # 固定项目名，使卷名与 Compose 标签不随检出目录名变化；scripts/devctl.sh reset 依赖这些标签。
 name: local-dev-infra
 x-defaults: &defaults
@@ -18,13 +24,17 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:3306:3306"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      # 官方镜像只消费 MYSQL_* 完成首次初始化；MYSQL_ROOT_HOST=% 允许容器网段内用 root 连接。
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
       MYSQL_ROOT_HOST: "%"
+      # APP_* 不被镜像使用，只通过 compose exec 传给 bootstrap 脚本创建应用账号。
       APP_USER: ${APP_USER:-dev_app}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
     volumes:
       - mysql_data:/var/lib/mysql
+      # 追加式挂载到 conf.d 目录（镜像会 include 该目录），密码不落在配置文件里。
       - ./config/mysql/my.cnf:/etc/mysql/conf.d/90-local-dev.cnf:ro
+    # 768 MiB：InnoDB buffer pool 256 MiB，其余留给连接、排序与系统；见 config/mysql/my.cnf。
     mem_limit: ${MYSQL_MEMORY_LIMIT:-768m}
     cpus: ${MYSQL_CPUS:-1.0}
     healthcheck:
@@ -41,11 +51,15 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:6379:6379"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      # 入口脚本用该密码写入 /data/users.acl 的 default 用户；不设置 requirepass。
       REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?REDIS_ADMIN_PASSWORD is required}
+      # APP_* 供 bootstrap（compose exec）创建 ACL 应用用户，镜像本身不读取。
       APP_USER: ${APP_USER:-dev_app}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
       REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-384mb}
-    command: ["sh", "-ec", "exec redis-server /usr/local/etc/redis/redis.conf --requirepass \"$${REDIS_ADMIN_PASSWORD}\" --maxmemory \"$${REDIS_MAXMEMORY}\""]
+    # 密码走 ACL 文件：Redis 官方说明启用 aclfile 后 requirepass 会被忽略，
+    # 因此这里只追加 --maxmemory，避免留下看似生效、实际无效的参数。
+    command: ["sh", "-ec", "exec redis-server /usr/local/etc/redis/redis.conf --maxmemory \"$${REDIS_MAXMEMORY}\""]
     entrypoint: ["/usr/local/bin/redis-entrypoint.sh"]
     volumes:
       - redis_data:/data
@@ -69,8 +83,14 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
       POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
+      # 仅在空数据卷首次初始化时生效：
+      # - --data-checksums 在 PG 18 已是默认值，显式写出用于说明“开启了页校验和”；
+      # - UTF8 + C.UTF-8 提供稳定的排序行为，避免依赖宿主机 locale；
+      # - 主机连接强制 SCRAM，本地 socket 信任（仅容器内可访问）。
       POSTGRES_INITDB_ARGS: "--data-checksums --encoding=UTF8 --locale=C.UTF-8 --auth-host=scram-sha-256 --auth-local=trust"
+      # PG 18 官方镜像改为 /var/lib/postgresql/18/docker，卷挂载点是 /var/lib/postgresql。
       PGDATA: /var/lib/postgresql/18/docker
+      # APP_* 供 bootstrap（compose exec）创建角色与 demo/test 库，镜像本身不读取。
       APP_USER: ${APP_USER:-dev_app}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "timezone=${TZ:-Asia/Shanghai}", "-c", "log_timezone=${TZ:-Asia/Shanghai}"]
@@ -95,11 +115,14 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ADMIN_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWORD:?MONGO_ADMIN_PASSWORD is required}
+      # APP_* 供 bootstrap（compose exec）在 demo/test 库创建应用账号，镜像本身不读取。
       APP_USER: ${APP_USER:-dev_app}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
       MONGO_REPLICA_SET: ${MONGO_REPLICA_SET:-devrs}
       MONGO_REPLICA_KEY: ${MONGO_REPLICA_KEY:?MONGO_REPLICA_KEY is required}
+      # 让 glibc 使用每线程 rseq，避免部分内核/glibc 组合下 MongoDB 8.x 启动异常。
       GLIBC_TUNABLES: glibc.pthread.rseq=1
+    # 入口脚本先把宿主 .runtime 中的 keyfile 复制进数据卷并设为 0400，再交给官方入口。
     entrypoint: ["/usr/local/bin/local-entrypoint.sh"]
     command: ["mongod", "--config", "/etc/mongod.conf", "--replSet", "${MONGO_REPLICA_SET:-devrs}"]
     volumes:
@@ -124,19 +147,24 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:9000:9000"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      # 官方镜像据此创建管理用户；CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 允许它授权。
       CLICKHOUSE_USER: ${CLICKHOUSE_ADMIN_USER:-dev_admin}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_ADMIN_PASSWORD:?CLICKHOUSE_ADMIN_PASSWORD is required}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      # APP_* 供 bootstrap（compose exec）创建应用用户与 demo/test 库，镜像本身不读取。
       APP_USER: ${APP_USER:-dev_app}
       APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD is required}
     volumes:
       - clickhouse_data:/var/lib/clickhouse
+      # config.d 管服务端能力（内存比例、日志、备份目录），users.d 管 profile 限制。
       - ./config/clickhouse/config.d/local.xml:/etc/clickhouse-server/config.d/local.xml:ro
       - ./config/clickhouse/users.d/local.xml:/etc/clickhouse-server/users.d/local.xml:ro
+    # ClickHouse 每个 part/连接都会占用文件描述符，默认值在高并发 merge 时可能不够。
     ulimits:
       nofile:
         soft: 262144
         hard: 262144
+    # 1280 MiB：服务端按 0.85 比例约可用 1088 MiB，单查询上限 512 MiB。
     mem_limit: ${CLICKHOUSE_MEMORY_LIMIT:-1280m}
     cpus: ${CLICKHOUSE_CPUS:-1.5}
     healthcheck:
@@ -178,6 +206,10 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # Kafka 4.x 的 share group（KIP-932）使用内部状态 Topic，其复制因子默认 3；
+      # 单节点必须显式降为 1，否则首次使用 share group 时内部 Topic 创建失败。
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: "1"
       # 缩短本地经典消费者组首次 rebalance 等待；不是所有 rebalance 的通用延迟。
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
       # 时间按小时、大小按字节计；retention bytes 是每分区限制，不是服务总磁盘配额。
@@ -211,7 +243,10 @@ services:
       QDRANT_DISTANCE: ${QDRANT_DISTANCE:-Cosine}
     volumes:
       - qdrant_data:/qdrant/storage
-      - ./config/qdrant/config.yaml:/qdrant/config/config.yaml:ro
+      # 镜像默认 RUN_MODE=production，随后加载 config/production.yaml；
+      # 挂到 config.yaml 时同名键会被镜像自带的 production.yaml 覆盖，故直接挂到
+      # production.yaml。环境变量 QDRANT__... 优先级最高。
+      - ./config/qdrant/config.yaml:/qdrant/config/production.yaml:ro
       - ./scripts/health/qdrant.sh:/healthcheck.sh:ro
     ulimits:
       core: 0

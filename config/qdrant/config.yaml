@@ -1,34 +1,72 @@
-# Qdrant 1.20 本地单节点配置。
+# Qdrant v1.20 本地单节点配置。
+#
+# 挂载到官方镜像实际读取的 /qdrant/config/production.yaml：镜像默认 RUN_MODE=production，
+# 加载顺序（后者覆盖前者）为
+#   内置默认 < config/config.yaml < config/production.yaml < config/local.yaml
+#   < --config-path < 环境变量（QDRANT__...）
+# 因此把自定义文件挂到 production.yaml 才能稳定覆盖镜像内置值；挂到 config.yaml 时，
+# 同名键仍会被镜像自带的 production.yaml 覆盖。
+# 容器内存上限 768 MiB（QDRANT_MEMORY_LIMIT）。
+
 log_level: INFO
 
 storage:
   storage_path: /qdrant/storage
+  # 快照放入数据卷，避免容器重建后丢失。
   snapshots_path: /qdrant/storage/snapshots
-  on_disk_payload: true
+
+  # v1.19 起用 memory 分级替代 on_disk 布尔开关：
+  #   cold   = 按需从磁盘读取，首次访问较慢（原 on_disk_payload: true 的语义）；
+  #   cached = 启动时预热到页缓存，内存不足时可被淘汰；
+  #   pinned = 常驻内存、不淘汰，要求容量必须放得下。
+  # 旧字段仍兼容但已标记废弃，这里直接使用新写法。
+  payload:
+    memory: cold
+
   wal:
+    # 单个 WAL segment 大小（MB），32 是默认值；写入量大时可适当调大以减少切换。
     wal_capacity_mb: 32
+
   optimizers:
+    # 优化器尽量维持的 segment 数量。建议取搜索线程数的因数，
+    # 让每个 segment 能均匀分配到线程；2 适合 1 vCPU 级别的开发容器。
     default_segment_number: 2
-    indexing_threshold_kb: 10000
-    memmap_threshold_kb: 20000
+    # 段内向量超过该大小（KB）后建立 HNSW 索引；0 表示禁用向量索引（只做全量扫描）。
+    # v1.15 起字段去掉了 _kb 后缀，旧名仍作为 alias 兼容。
+    indexing_threshold: 10000
+    # 强制 flush 间隔（秒）。
     flush_interval_sec: 5
+    # 说明：早期版本用 memmap_threshold(_kb) 控制段何时转为 memmap，该参数自 1.15 起
+    # 废弃；1.20 由上面的 memory 分级与索引阈值决定存放层级，因此这里不再设置。
+
   hnsw_index:
+    # 每个节点的边数：越大召回越高，内存占用与构建时间也越大。
     m: 16
+    # 构建时候选邻居数：越大索引质量越好、构建越慢。
     ef_construct: 100
-    full_scan_threshold_kb: 10000
+    # 低于该大小（KB）时优先全量扫描而不是走 HNSW。
+    # 同样在 1.15 起使用去掉 _kb 的规范名。
+    full_scan_threshold: 10000
+    # 后台建索引线程上限。容器 CPU 上限 1.5，取 2 可避免长时间占满 CPU。
     max_indexing_threads: 2
-    on_disk: false
+    # 等价于原 on_disk: false：HNSW 图预热到页缓存（新分级中的 cached），
+    # 首次检索快，内存紧张时仍可被淘汰。
+    memory: cached
 
 service:
   host: 0.0.0.0
   http_port: 6333
   grpc_port: 6334
-  # CORS 只为本地浏览器学习方便；它不替代 API key。
+  # 仅为方便本地浏览器调用 REST API；CORS 不是鉴权，不能替代 api_key。
   enable_cors: true
+  # 本地不启用 TLS。api_key 会以明文传输，因此只应绑定回环地址使用。
   enable_tls: false
+  # 单个请求体上限（MB），32 是默认值；批量导入大 payload 时按需调大。
   max_request_size_mb: 32
 
+# 单节点不启用分布式模式；集群模式还需要共识与 p2p 端口配置。
 cluster:
   enabled: false
 
+# 关闭匿名使用统计上报，避免本地环境主动访问外网。
 telemetry_disabled: true
