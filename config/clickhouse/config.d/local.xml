@@ -1,10 +1,20 @@
 <clickhouse>
-    <!-- 给后台 merge 和系统进程保留约 15% 内存。 -->
+    <!--
+      服务端可用内存上限 = 可用内存 × 该比例。
+      ClickHouse 在 cgroup 内运行时会按容器可用内存（而不是宿主机总内存）动态计算硬上限：
+      1280 MiB × 0.85 ≈ 1088 MiB，剩余约 192 MiB 留给进程自身、页缓存和后台 merge。
+      官方默认 0.9；调低更保守，调高能利用更多内存但更容易触发容器 OOM。
+      该比例只在启动和配置重载时读取，修改后需重启容器。
+    -->
     <max_server_memory_usage_to_ram_ratio>0.85</max_server_memory_usage_to_ram_ratio>
-    <!-- 仅声明官方能力的允许目录；本项目没有备份命令。 -->
+
+    <!-- 允许 BACKUP/RESTORE 使用的本地目录；这里只声明能力，不会自动创建备份。
+         目录位于 clickhouse_data 卷内，make reset 时会随数据一起删除。 -->
     <backups>
         <allowed_path>/var/lib/clickhouse/backups/</allowed_path>
     </backups>
+
+    <!-- information 级别足以观察启动、merge、错误与慢查询；trace 会显著增加日志量。 -->
     <logger>
         <level>information</level>
         <console>true</console>
