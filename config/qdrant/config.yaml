@@ -32,8 +32,9 @@ storage:
     # 让每个 segment 能均匀分配到线程；2 适合 1 vCPU 级别的开发容器。
     default_segment_number: 2
     # 段内向量超过该大小（KB）后建立 HNSW 索引；0 表示禁用向量索引（只做全量扫描）。
-    # v1.15 起字段去掉了 _kb 后缀，旧名仍作为 alias 兼容。
-    indexing_threshold: 10000
+    # 镜像内置 config.yaml 使用带 _kb 后缀的别名；若此处用 canonical 名
+    # indexing_threshold，合并时会与别名解析到同一 serde 字段而报 duplicate field。
+    indexing_threshold_kb: 10000
     # 强制 flush 间隔（秒）。
     flush_interval_sec: 5
     # 说明：早期版本用 memmap_threshold(_kb) 控制段何时转为 memmap，该参数自 1.15 起
@@ -45,8 +46,8 @@ storage:
     # 构建时候选邻居数：越大索引质量越好、构建越慢。
     ef_construct: 100
     # 低于该大小（KB）时优先全量扫描而不是走 HNSW。
-    # 同样在 1.15 起使用去掉 _kb 的规范名。
-    full_scan_threshold: 10000
+    # 同样使用带 _kb 后缀的名称，避免与镜像 config.yaml 的别名产生 duplicate field。
+    full_scan_threshold_kb: 10000
     # 后台建索引线程上限。容器 CPU 上限 1.5，取 2 可避免长时间占满 CPU。
     max_indexing_threads: 2
     # 等价于原 on_disk: false：HNSW 图预热到页缓存（新分级中的 cached），
